@@ -1,0 +1,1586 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BestieMeet ✨ — Rolê Match</title>
+
+  <!-- Google Fonts: Fraunces (editorial serif) + Plus Jakarta Sans (clean rounded sans) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
+    rel="stylesheet"
+  />
+
+  <!-- Tailwind CSS v3 CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            display: ['"Fraunces"', 'Georgia', 'serif'],
+            sans: ['"Plus Jakarta Sans"', 'system-ui', '-apple-system', 'sans-serif'],
+          },
+          colors: {
+            blush: '#FFF9FB',
+            chiclete: '#FF69B4',
+            lavanda: '#C084FC',
+            pessego: '#FDBA74',
+            matcha: '#86EFAC',
+          },
+          boxShadow: {
+            'girly': '0 14px 34px -10px rgba(255, 105, 180, 0.16), 0 4px 14px -4px rgba(192, 132, 252, 0.12)',
+            'girly-sm': '0 8px 20px -6px rgba(255, 105, 180, 0.14)',
+            'matcha-glow': '0 0 0 2px #22c55e, 0 10px 24px -6px rgba(34, 197, 94, 0.35)',
+          },
+        },
+      },
+    };
+  </script>
+
+  <!-- React 18 & ReactDOM 18 UMD + Babel Standalone -->
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+  <!-- Lucide Icons UMD -->
+  <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js"></script>
+
+  <style>
+    body {
+      background-color: #FFF9FB;
+      background-image:
+        radial-gradient(at 10% 10%, rgba(255, 105, 180, 0.11) 0px, transparent 48%),
+        radial-gradient(at 90% 15%, rgba(192, 132, 252, 0.13) 0px, transparent 50%),
+        radial-gradient(at 80% 85%, rgba(253, 186, 116, 0.14) 0px, transparent 48%),
+        radial-gradient(at 20% 90%, rgba(134, 239, 172, 0.12) 0px, transparent 45%);
+      min-height: 100vh;
+      color: #271824;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    .no-select {
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: none;
+    }
+
+    @keyframes popIn {
+      0% { transform: scale(0.95); opacity: 0; }
+      100% { transform: scale(1); opacity: 1; }
+    }
+    .animate-pop {
+      animation: popIn 0.22s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+
+    /* Scrollbar fofa */
+    ::-webkit-scrollbar {
+      width: 8px;
+      height: 8px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #FFF9FB;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #FBCFE8;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #F472B6;
+    }
+  </style>
+</head>
+<body class="font-sans antialiased selection:bg-pink-200 selection:text-pink-950">
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useEffect, useMemo, useRef } = React;
+
+    // Componente auxiliar para renderizar ícones do Lucide com segurança no React
+    function Icon({ name, className = 'w-4 h-4', style }) {
+      const ref = useRef(null);
+      useEffect(() => {
+        if (!ref.current || !window.lucide) return;
+        const iconDef = window.lucide.icons?.[name];
+        if (!iconDef) return;
+        const svg = window.lucide.createElement(iconDef);
+        svg.setAttribute('class', className);
+        if (style?.color) svg.style.color = style.color;
+        ref.current.innerHTML = '';
+        ref.current.appendChild(svg);
+      }, [name, className, style]);
+      return <span ref={ref} className="inline-flex items-center justify-center shrink-0" style={style} />;
+    }
+
+    // Constantes do app
+    const HOURS = Array.from({ length: 15 }, (_, i) => i + 9); // 09h às 23h
+    const AVATARS = ['🎀', '🦋', '🍒', '🧸', '🪩', '🍓', '🥂', '💅'];
+    const ACCENT_COLORS = [
+      { name: 'Rosa Chiclete', hex: '#FF69B4' },
+      { name: 'Lavanda', hex: '#C084FC' },
+      { name: 'Pêssego', hex: '#FDBA74' },
+      { name: 'Coral Pop', hex: '#FB7185' },
+      { name: 'Lilás Neon', hex: '#A855F7' },
+      { name: 'Matcha Mint', hex: '#34D399' },
+    ];
+
+    const STORAGE_KEY = 'bestiemeet_role_v1';
+
+    // Helpers de data em horário local
+    function toDateInputString(dateObj) {
+      const y = dateObj.getFullYear();
+      const m = String(dateObj.getMonth() + 1).padStart(2, '0');
+      const d = String(dateObj.getDate()).padStart(2, '0');
+      return `${y}-${m}-${d}`;
+    }
+
+    function parseLocalDate(dateStr) {
+      const [y, m, d] = dateStr.split('-').map(Number);
+      return new Date(y, (m || 1) - 1, d || 1);
+    }
+
+    function formatShortDatePT(dateStr) {
+      if (!dateStr) return '';
+      const dt = parseLocalDate(dateStr);
+      const weekdays = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+      const w = weekdays[dt.getDay()];
+      const dd = String(dt.getDate()).padStart(2, '0');
+      const mm = String(dt.getMonth() + 1).padStart(2, '0');
+      return `${w}, ${dd}/${mm}`;
+    }
+
+    function formatFullDatePT(dateStr) {
+      if (!dateStr) return '';
+      const dt = parseLocalDate(dateStr);
+      return dt.toLocaleDateString('pt-BR', {
+        weekday: 'long',
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric',
+      });
+    }
+
+    function formatHourLabel(hour) {
+      return `${String(hour).padStart(2, '0')}h`;
+    }
+
+    function slotKey(dateStr, hour) {
+      return `${dateStr}__${hour}`;
+    }
+
+    // Geração de dados iniciais com datas próximas reais
+    function createInitialState() {
+      const today = new Date();
+      const d1 = new Date(today);
+      d1.setDate(today.getDate() + 1);
+      const d2 = new Date(today);
+      d2.setDate(today.getDate() + 2);
+      const d3 = new Date(today);
+      d3.setDate(today.getDate() + 3);
+
+      const s1 = toDateInputString(d1);
+      const s2 = toDateInputString(d2);
+      const s3 = toDateInputString(d3);
+
+      return {
+        eventName: 'Drinks & Fofoca ✨',
+        location: 'Rooftop da Vila / Vibe Disco 🪩',
+        durationHours: 3,
+        dates: [s1, s2, s3],
+        activeFriendId: 'maya',
+        friends: [
+          {
+            id: 'maya',
+            name: 'Maya',
+            avatar: '🎀',
+            color: '#FF69B4',
+            slots: [
+              slotKey(s1, 19), slotKey(s1, 20), slotKey(s1, 21), slotKey(s1, 22),
+              slotKey(s2, 16), slotKey(s2, 17), slotKey(s2, 18), slotKey(s2, 20), slotKey(s2, 21),
+              slotKey(s3, 15), slotKey(s3, 16), slotKey(s3, 17), slotKey(s3, 19),
+            ],
+          },
+          {
+            id: 'chloe',
+            name: 'Chloe',
+            avatar: '🍒',
+            color: '#C084FC',
+            slots: [
+              slotKey(s1, 20), slotKey(s1, 21), slotKey(s1, 22),
+              slotKey(s2, 17), slotKey(s2, 18), slotKey(s2, 20), slotKey(s2, 21), slotKey(s2, 22),
+              slotKey(s3, 16), slotKey(s3, 17), slotKey(s3, 18),
+            ],
+          },
+          {
+            id: 'sofia',
+            name: 'Sofia',
+            avatar: '🦋',
+            color: '#FDBA74',
+            slots: [
+              slotKey(s1, 20), slotKey(s1, 21),
+              slotKey(s2, 17), slotKey(s2, 20), slotKey(s2, 21),
+              slotKey(s3, 16), slotKey(s3, 17), slotKey(s3, 19), slotKey(s3, 20),
+            ],
+          },
+        ],
+      };
+    }
+
+    // Codificação / decodificação UTF-8 segura para URL hash e código copiável
+    function encodeStateToCode(stateObj) {
+      const jsonStr = JSON.stringify(stateObj);
+      const bytes = new TextEncoder().encode(jsonStr);
+      let binStr = '';
+      for (let i = 0; i < bytes.length; i++) {
+        binStr += String.fromCharCode(bytes[i]);
+      }
+      return btoa(binStr).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    }
+
+    function decodeCodeToState(rawCode) {
+      if (!rawCode || typeof rawCode !== 'string') return null;
+      let cleaned = rawCode.trim();
+      const hashIdx = cleaned.indexOf('#role=');
+      if (hashIdx !== -1) {
+        cleaned = cleaned.slice(hashIdx + 6);
+      } else if (cleaned.startsWith('#')) {
+        cleaned = cleaned.slice(1);
+      }
+      cleaned = cleaned.replace(/-/g, '+').replace(/_/g, '/');
+      while (cleaned.length % 4 !== 0) {
+        cleaned += '=';
+      }
+      const binStr = atob(cleaned);
+      const bytes = new Uint8Array(binStr.length);
+      for (let i = 0; i < binStr.length; i++) {
+        bytes[i] = binStr.charCodeAt(i);
+      }
+      const jsonStr = new TextDecoder().decode(bytes);
+      const parsed = JSON.parse(jsonStr);
+      if (!parsed || !Array.isArray(parsed.dates) || !Array.isArray(parsed.friends)) {
+        return null;
+      }
+      return {
+        eventName: typeof parsed.eventName === 'string' ? parsed.eventName : 'Nosso Rolê ✨',
+        location: typeof parsed.location === 'string' ? parsed.location : '',
+        durationHours: Number(parsed.durationHours) > 0 ? Number(parsed.durationHours) : 2,
+        dates: parsed.dates,
+        activeFriendId: parsed.activeFriendId || (parsed.friends[0]?.id ?? ''),
+        friends: parsed.friends,
+      };
+    }
+
+    // Helpers de Calendário (Google Calendar & arquivo .ics)
+    function formatCalendarStamp(dateStr, startHour, durationHours) {
+      const [y, m, d] = dateStr.split('-');
+      const endHour = Math.min(24, startHour + Math.max(1, Number(durationHours) || 2));
+      const endDateObj = parseLocalDate(dateStr);
+      if (endHour === 24) {
+        endDateObj.setDate(endDateObj.getDate() + 1);
+      }
+      const ey = String(endDateObj.getFullYear());
+      const em = String(endDateObj.getMonth() + 1).padStart(2, '0');
+      const ed = String(endDateObj.getDate()).padStart(2, '0');
+
+      const startStr = `${y}${m}${d}T${String(startHour).padStart(2, '0')}0000`;
+      const endStr = `${ey}${em}${ed}T${String(endHour % 24).padStart(2, '0')}0000`;
+      return { startStr, endStr, endHour };
+    }
+
+    function buildGoogleCalendarUrl({ eventName, location, dateStr, startHour, durationHours, confirmedFriends }) {
+      const { startStr, endStr } = formatCalendarStamp(dateStr, startHour, durationHours);
+      const title = eventName?.trim() || 'Rolê das Besties ✨';
+      const names = confirmedFriends.map((f) => `${f.avatar} ${f.name}`).join(', ');
+      const details = [
+        `Criado via BestieMeet ✨`,
+        names ? `Amigas confirmadas: ${names}` : '',
+      ]
+        .filter(Boolean)
+        .join('\n');
+
+      const params = new URLSearchParams({
+        action: 'TEMPLATE',
+        text: title,
+        dates: `${startStr}/${endStr}`,
+        details,
+        location: location || '',
+      });
+      return `https://calendar.google.com/calendar/render?${params.toString()}`;
+    }
+
+    function escapeICS(text) {
+      return String(text || '')
+        .replace(/\\/g, '\\\\')
+        .replace(/;/g, '\\;')
+        .replace(/,/g, '\\,')
+        .replace(/\n/g, '\\n');
+    }
+
+    function downloadICSFile({ eventName, location, dateStr, startHour, durationHours, confirmedFriends }) {
+      const { startStr, endStr } = formatCalendarStamp(dateStr, startHour, durationHours);
+      const title = eventName?.trim() || 'Rolê das Besties ✨';
+      const names = confirmedFriends.map((f) => `${f.avatar} ${f.name}`).join(', ');
+      const desc = [
+        'Rolê combinado no BestieMeet ✨',
+        names ? `Confirmadas: ${names}` : '',
+      ]
+        .filter(Boolean)
+        .join('\\n');
+
+      const uid = `bestiemeet-${dateStr}-${startHour}-${Date.now()}@role.app`;
+      const nowStamp = new Date().toISOString().replace(/[-:]/g, '').split('.')[0] + 'Z';
+
+      const icsContent = [
+        'BEGIN:VCALENDAR',
+        'VERSION:2.0',
+        'PRODID:-//BestieMeet//Role Match//PT',
+        'CALSCALE:GREGORIAN',
+        'METHOD:PUBLISH',
+        'BEGIN:VEVENT',
+        `UID:${uid}`,
+        `DTSTAMP:${nowStamp}`,
+        `DTSTART:${startStr}`,
+        `DTEND:${endStr}`,
+        `SUMMARY:${escapeICS(title)}`,
+        `LOCATION:${escapeICS(location || '')}`,
+        `DESCRIPTION:${escapeICS(desc)}`,
+        'END:VEVENT',
+        'END:VCALENDAR',
+      ].join('\r\n');
+
+      const blob = new Blob([icsContent], { type: 'text/calendar;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      const slug = title
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '') || 'role';
+      a.download = `${slug}-${dateStr}-${String(startHour).padStart(2, '0')}h.ics`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+
+    // Estilo do heatmap por proporção de amigas disponíveis
+    function getHeatmapStyle(count, total) {
+      if (total === 0 || count === 0) {
+        return {
+          bg: 'bg-white/80 hover:bg-pink-50/70',
+          border: 'border-pink-100',
+          text: 'text-rose-300',
+          isFull: false,
+        };
+      }
+      if (count === total) {
+        return {
+          bg: 'bg-[#86EFAC]/75 hover:bg-[#86EFAC]',
+          border: 'border-emerald-500 shadow-matcha-glow',
+          text: 'text-emerald-950 font-extrabold',
+          isFull: true,
+        };
+      }
+      const ratio = count / total;
+      if (ratio >= 0.66) {
+        return {
+          bg: 'bg-[#FF69B4]/45 hover:bg-[#FF69B4]/60',
+          border: 'border-pink-400',
+          text: 'text-pink-950 font-bold',
+          isFull: false,
+        };
+      }
+      if (ratio >= 0.34) {
+        return {
+          bg: 'bg-[#C084FC]/35 hover:bg-[#C084FC]/50',
+          border: 'border-purple-300',
+          text: 'text-purple-950 font-semibold',
+          isFull: false,
+        };
+      }
+      return {
+        bg: 'bg-[#FDBA74]/35 hover:bg-[#FDBA74]/50',
+        border: 'border-amber-300',
+        text: 'text-amber-950 font-medium',
+        isFull: false,
+      };
+    }
+
+    function App() {
+      const [state, setState] = useState(() => {
+        try {
+          if (window.location.hash && window.location.hash.startsWith('#role=')) {
+            const fromHash = decodeCodeToState(window.location.hash);
+            if (fromHash) return fromHash;
+          }
+          const saved = localStorage.getItem(STORAGE_KEY);
+          if (saved) {
+            const parsed = JSON.parse(saved);
+            if (parsed && Array.isArray(parsed.dates) && Array.isArray(parsed.friends)) {
+              return parsed;
+            }
+          }
+        } catch (err) {
+          console.warn('Erro ao restaurar estado inicial:', err);
+        }
+        return createInitialState();
+      });
+
+      const [newDateInput, setNewDateInput] = useState(() => {
+        const dt = new Date();
+        dt.setDate(dt.getDate() + 4);
+        return toDateInputString(dt);
+      });
+
+      const [newFriendName, setNewFriendName] = useState('');
+      const [newFriendAvatar, setNewFriendAvatar] = useState('💅');
+      const [newFriendColor, setNewFriendColor] = useState('#FF69B4');
+      const [showAddFriend, setShowAddFriend] = useState(false);
+
+      const [inspectedSlot, setInspectedSlot] = useState(() => {
+        const init = createInitialState();
+        return init.dates[0] ? slotKey(init.dates[0], 20) : null;
+      });
+
+      const [toastMsg, setToastMsg] = useState('');
+      const [shareModalOpen, setShareModalOpen] = useState(false);
+      const [pasteCodeInput, setPasteCodeInput] = useState('');
+      const [pasteError, setPasteError] = useState('');
+
+      // Drag-to-select state
+      const dragRef = useRef({
+        active: false,
+        mode: 'add', // 'add' | 'remove'
+      });
+
+      const showToast = (msg) => {
+        setToastMsg(msg);
+        setTimeout(() => {
+          setToastMsg((prev) => (prev === msg ? '' : prev));
+        }, 2800);
+      };
+
+      // Salvar automaticamente no localStorage e atualizar hash discreta se desejado
+      useEffect(() => {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+        } catch (e) {
+          console.warn('Falha ao salvar no localStorage:', e);
+        }
+      }, [state]);
+
+      // Encerrar drag globalmente ao soltar o mouse/toque
+      useEffect(() => {
+        const stopDrag = () => {
+          dragRef.current.active = false;
+        };
+        window.addEventListener('pointerup', stopDrag);
+        window.addEventListener('pointercancel', stopDrag);
+        return () => {
+          window.removeEventListener('pointerup', stopDrag);
+          window.removeEventListener('pointercancel', stopDrag);
+        };
+      }, []);
+
+      const activeFriend = useMemo(() => {
+        return state.friends.find((f) => f.id === state.activeFriendId) || state.friends[0] || null;
+      }, [state.friends, state.activeFriendId]);
+
+      // Calcular disponibilidade por slot
+      const slotAnalytics = useMemo(() => {
+        const totalFriends = state.friends.length;
+        const map = {};
+
+        state.dates.forEach((dateStr) => {
+          HOURS.forEach((hour) => {
+            const key = slotKey(dateStr, hour);
+            const available = state.friends.filter((f) => f.slots.includes(key));
+            const unavailable = state.friends.filter((f) => !f.slots.includes(key));
+            const count = available.length;
+            const pct = totalFriends > 0 ? Math.round((count / totalFriends) * 100) : 0;
+            map[key] = {
+              key,
+              dateStr,
+              hour,
+              available,
+              unavailable,
+              count,
+              total: totalFriends,
+              pct,
+              isFullMatch: totalFriends > 0 && count === totalFriends,
+            };
+          });
+        });
+
+        return map;
+      }, [state.dates, state.friends]);
+
+      // Top 3 melhores horários para "O Veredito"
+      const topSlots = useMemo(() => {
+        const list = Object.values(slotAnalytics);
+        return list
+          .filter((item) => item.count > 0)
+          .sort((a, b) => {
+            if (b.count !== a.count) return b.count - a.count;
+            if (a.dateStr !== b.dateStr) return a.dateStr.localeCompare(b.dateStr);
+            return a.hour - b.hour;
+          })
+          .slice(0, 3);
+      }, [slotAnalytics]);
+
+      // Manipulação de slots da amiga ativa
+      const applySlotChange = (key, mode) => {
+        if (!activeFriend) return;
+        setState((prev) => ({
+          ...prev,
+          friends: prev.friends.map((f) => {
+            if (f.id !== activeFriend.id) return f;
+            const exists = f.slots.includes(key);
+            if (mode === 'add' && !exists) {
+              return { ...f, slots: [...f.slots, key] };
+            }
+            if (mode === 'remove' && exists) {
+              return { ...f, slots: f.slots.filter((s) => s !== key) };
+            }
+            return f;
+          }),
+        }));
+      };
+
+      const handleCellPointerDown = (e, dateStr, hour) => {
+        e.preventDefault();
+        const key = slotKey(dateStr, hour);
+        setInspectedSlot(key);
+        if (!activeFriend) return;
+        const currentlySelected = activeFriend.slots.includes(key);
+        const mode = currentlySelected ? 'remove' : 'add';
+        dragRef.current = { active: true, mode };
+        applySlotChange(key, mode);
+      };
+
+      const handleCellPointerEnter = (dateStr, hour) => {
+        const key = slotKey(dateStr, hour);
+        if (dragRef.current.active) {
+          setInspectedSlot(key);
+          applySlotChange(key, dragRef.current.mode);
+        }
+      };
+
+      // Datas
+      const handleAddDate = (e) => {
+        e.preventDefault();
+        if (!newDateInput) return;
+        if (state.dates.includes(newDateInput)) {
+          showToast('Essa data já está na grade ✨');
+          return;
+        }
+        setState((prev) => ({
+          ...prev,
+          dates: [...prev.dates, newDateInput].sort(),
+        }));
+        const nextDt = parseLocalDate(newDateInput);
+        nextDt.setDate(nextDt.getDate() + 1);
+        setNewDateInput(toDateInputString(nextDt));
+        showToast(`Data ${formatShortDatePT(newDateInput)} adicionada!`);
+      };
+
+      const handleAddNextDays = (qty = 3) => {
+        const existingSet = new Set(state.dates);
+        const base = state.dates.length > 0 ? parseLocalDate(state.dates[state.dates.length - 1]) : new Date();
+        const added = [];
+        let cursor = new Date(base);
+        while (added.length < qty) {
+          cursor.setDate(cursor.getDate() + 1);
+          const candidate = toDateInputString(cursor);
+          if (!existingSet.has(candidate)) {
+            existingSet.add(candidate);
+            added.push(candidate);
+          }
+        }
+        if (added.length > 0) {
+          setState((prev) => ({
+            ...prev,
+            dates: [...prev.dates, ...added].sort(),
+          }));
+          showToast(`+${added.length} dias adicionados à grade 🗓️`);
+        }
+      };
+
+      const handleRemoveDate = (dateStr) => {
+        if (state.dates.length <= 1) {
+          showToast('Deixe pelo menos 1 data no rolê 💕');
+          return;
+        }
+        setState((prev) => ({
+          ...prev,
+          dates: prev.dates.filter((d) => d !== dateStr),
+          friends: prev.friends.map((f) => ({
+            ...f,
+            slots: f.slots.filter((s) => !s.startsWith(`${dateStr}__`)),
+          })),
+        }));
+      };
+
+      // Perfil & Amigas
+      const updateActiveFriendField = (field, value) => {
+        if (!activeFriend) return;
+        setState((prev) => ({
+          ...prev,
+          friends: prev.friends.map((f) => (f.id === activeFriend.id ? { ...f, [field]: value } : f)),
+        }));
+      };
+
+      const handleCreateFriend = (e) => {
+        e.preventDefault();
+        const trimmed = newFriendName.trim();
+        if (!trimmed) {
+          showToast('Digite o nome da amiga 🎀');
+          return;
+        }
+        const id = `${trimmed.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${Date.now().toString(36)}`;
+        const friend = {
+          id,
+          name: trimmed,
+          avatar: newFriendAvatar,
+          color: newFriendColor,
+          slots: [],
+        };
+        setState((prev) => ({
+          ...prev,
+          friends: [...prev.friends, friend],
+          activeFriendId: id,
+        }));
+        setNewFriendName('');
+        setShowAddFriend(false);
+        showToast(`${friend.avatar} ${friend.name} entrou no rolê!`);
+      };
+
+      const handleRemoveFriend = (friendId) => {
+        if (state.friends.length <= 1) {
+          showToast('Precisa ter pelo menos 1 amiga no rolê ✨');
+          return;
+        }
+        setState((prev) => {
+          const remaining = prev.friends.filter((f) => f.id !== friendId);
+          const nextActive = prev.activeFriendId === friendId ? remaining[0].id : prev.activeFriendId;
+          return {
+            ...prev,
+            friends: remaining,
+            activeFriendId: nextActive,
+          };
+        });
+        showToast('Amiga removida da lista');
+      };
+
+      // Resetar do zero
+      const handleResetFromScratch = () => {
+        const todayStr = toDateInputString(new Date());
+        const freshState = {
+          eventName: 'Novo Rolê ✨',
+          location: '',
+          durationHours: 2,
+          dates: [todayStr],
+          activeFriendId: 'eu',
+          friends: [
+            {
+              id: 'eu',
+              name: 'Você',
+              avatar: '🎀',
+              color: '#FF69B4',
+              slots: [],
+            },
+          ],
+        };
+        setState(freshState);
+        setInspectedSlot(slotKey(todayStr, 18));
+        if (window.location.hash) {
+          history.replaceState(null, '', window.location.pathname + window.location.search);
+        }
+        showToast('Rolê resetado do zero! ✨');
+      };
+
+      // Compartilhamento / Código
+      const shareCode = useMemo(() => encodeStateToCode(state), [state]);
+      const shareUrl = useMemo(() => {
+        const base = window.location.href.split('#')[0];
+        return `${base}#role=${shareCode}`;
+      }, [shareCode]);
+
+      const handleCopyLinkAndCode = async () => {
+        try {
+          window.location.hash = `role=${shareCode}`;
+          const payloadText = `✨ *${state.eventName || 'Nosso Rolê'}* — BestieMeet\n🔗 Link direto: ${shareUrl}\n\n📋 Código para colar no app:\n${shareCode}`;
+          await navigator.clipboard.writeText(payloadText);
+          showToast('Link e código copiados pro WhatsApp! 💌');
+        } catch {
+          showToast('Código atualizado na URL! Abra o modal para copiar.');
+          setShareModalOpen(true);
+        }
+      };
+
+      const handleApplyPastedCode = (e) => {
+        e.preventDefault();
+        setPasteError('');
+        try {
+          const decoded = decodeCodeToState(pasteCodeInput);
+          if (!decoded) {
+            setPasteError('Código inválido. Cole o link completo ou o código gerado pelo BestieMeet.');
+            return;
+          }
+          setState(decoded);
+          if (decoded.dates[0]) {
+            setInspectedSlot(slotKey(decoded.dates[0], 19));
+          }
+          setPasteCodeInput('');
+          setShareModalOpen(false);
+          showToast('Dados do rolê carregados com sucesso! 💕');
+        } catch {
+          setPasteError('Não foi possível ler esse código. Verifique se copiou tudo certinho.');
+        }
+      };
+
+      const activeInspectedInfo = useMemo(() => {
+        if (!inspectedSlot) return null;
+        if (slotAnalytics[inspectedSlot]) return slotAnalytics[inspectedSlot];
+        const parts = inspectedSlot.split('__');
+        if (parts.length === 2) {
+          const dStr = parts[0];
+          const hr = Number(parts[1]);
+          const avail = state.friends.filter((f) => f.slots.includes(inspectedSlot));
+          const unavail = state.friends.filter((f) => !f.slots.includes(inspectedSlot));
+          return {
+            key: inspectedSlot,
+            dateStr: dStr,
+            hour: hr,
+            available: avail,
+            unavailable: unavail,
+            count: avail.length,
+            total: state.friends.length,
+            pct: state.friends.length > 0 ? Math.round((avail.length / state.friends.length) * 100) : 0,
+            isFullMatch: state.friends.length > 0 && avail.length === state.friends.length,
+          };
+        }
+        return null;
+      }, [inspectedSlot, slotAnalytics, state.friends]);
+
+      const fullMatchCount = useMemo(() => {
+        return Object.values(slotAnalytics).filter((s) => s.isFullMatch).length;
+      }, [slotAnalytics]);
+
+      return (
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-6">
+          {/* Toast flutuante */}
+          {toastMsg && (
+            <div className="fixed bottom-5 right-5 z-50 animate-pop">
+              <div className="bg-[#271824] text-white px-4 py-3 rounded-2xl shadow-xl border border-pink-400/40 flex items-center gap-2.5 text-sm font-semibold">
+                <span className="text-pink-400">✨</span>
+                <span>{toastMsg}</span>
+              </div>
+            </div>
+          )}
+
+          {/* Header Top Bar */}
+          <header className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+            <div>
+              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white border border-pink-200 shadow-girly-sm text-xs font-bold text-pink-600 mb-2">
+                <span>🎀 WHEN2MEET EDITION</span>
+                <span>•</span>
+                <span>{state.friends.length} {state.friends.length === 1 ? 'AMIGA' : 'AMIGAS'}</span>
+                {fullMatchCount > 0 && (
+                  <>
+                    <span>•</span>
+                    <span className="text-emerald-700 bg-[#86EFAC]/50 px-2 py-0.5 rounded-full">
+                      👑 {fullMatchCount} MATCH 100%
+                    </span>
+                  </>
+                )}
+              </div>
+              <h1 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-[#271824]">
+                BestieMeet <span className="text-[#FF69B4]">✨</span>
+              </h1>
+              <p className="text-sm text-rose-900/70 mt-0.5">
+                Clique ou arraste nos horários para montar o rolê perfeito sem caos no grupo 🥂💅
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                onClick={handleCopyLinkAndCode}
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl font-bold text-sm text-white shadow-girly transition hover:brightness-105 active:scale-[0.98]"
+                style={{ background: 'linear-gradient(135deg, #FF69B4 0%, #C084FC 100%)' }}
+              >
+                <Icon name="Share2" className="w-4 h-4" />
+                <span>Copiar Link / Código pro Grupo 💌</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setPasteError('');
+                  setShareModalOpen(true);
+                }}
+                className="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-2xl font-semibold text-sm bg-white text-purple-900 border border-purple-200 shadow-girly-sm hover:bg-purple-50 transition active:scale-[0.98]"
+              >
+                <Icon name="ClipboardPaste" className="w-4 h-4 text-purple-500" />
+                <span>Colar Código de Amiga</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleResetFromScratch}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-2xl font-semibold text-sm bg-white/90 text-rose-800 border border-pink-200 hover:bg-pink-50 transition active:scale-[0.98]"
+                title="Limpar tudo e começar um rolê novo"
+              >
+                <Icon name="Sparkles" className="w-4 h-4 text-[#FF69B4]" />
+                <span>Começar um rolê do zero ✨</span>
+              </button>
+            </div>
+          </header>
+
+          {/* 1. SETUP DO ROLÊ */}
+          <section className="bg-white/95 rounded-3xl p-5 sm:p-6 border border-pink-100 shadow-girly space-y-5">
+            <div className="flex items-center justify-between flex-wrap gap-2">
+              <h2 className="font-display text-xl font-bold text-[#271824] flex items-center gap-2">
+                <span className="w-8 h-8 rounded-2xl bg-pink-100 text-[#FF69B4] inline-flex items-center justify-center text-base">
+                  🥂
+                </span>
+                Setup do Rolê
+              </h2>
+              <span className="text-xs font-semibold text-purple-700 bg-purple-100/80 px-3 py-1 rounded-full">
+                Salvo automaticamente no navegador
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
+              <div className="md:col-span-5">
+                <label className="block text-xs font-bold uppercase tracking-wider text-rose-900/70 mb-1.5">
+                  Nome do Rolê
+                </label>
+                <input
+                  type="text"
+                  value={state.eventName}
+                  onChange={(e) => setState((prev) => ({ ...prev, eventName: e.target.value }))}
+                  placeholder="Ex: Drinks & Fofoca ✨"
+                  className="w-full px-4 py-2.5 rounded-2xl bg-[#FFF9FB] border border-pink-200 focus:outline-none focus:border-[#FF69B4] focus:ring-2 focus:ring-pink-200 font-semibold text-[#271824]"
+                />
+              </div>
+
+              <div className="md:col-span-4">
+                <label className="block text-xs font-bold uppercase tracking-wider text-rose-900/70 mb-1.5">
+                  Local / Vibe (opcional)
+                </label>
+                <input
+                  type="text"
+                  value={state.location}
+                  onChange={(e) => setState((prev) => ({ ...prev, location: e.target.value }))}
+                  placeholder="Ex: Cafeteria aesthetic, barzinho..."
+                  className="w-full px-4 py-2.5 rounded-2xl bg-[#FFF9FB] border border-pink-200 focus:outline-none focus:border-[#C084FC] focus:ring-2 focus:ring-purple-200 text-[#271824]"
+                />
+              </div>
+
+              <div className="md:col-span-3">
+                <label className="block text-xs font-bold uppercase tracking-wider text-rose-900/70 mb-1.5">
+                  Duração estimada
+                </label>
+                <select
+                  value={state.durationHours}
+                  onChange={(e) => setState((prev) => ({ ...prev, durationHours: Number(e.target.value) }))}
+                  className="w-full px-4 py-2.5 rounded-2xl bg-[#FFF9FB] border border-pink-200 focus:outline-none focus:border-[#FF69B4] focus:ring-2 focus:ring-pink-200 font-semibold text-[#271824]"
+                >
+                  <option value={1}>1 hora ☕</option>
+                  <option value={2}>2 horas 🥂</option>
+                  <option value={3}>3 horas ✨</option>
+                  <option value={4}>4 horas 🪩</option>
+                  <option value={5}>5 horas 💅</option>
+                </select>
+              </div>
+            </div>
+
+            {/* Seletor de datas reais */}
+            <div className="pt-2 border-t border-pink-100 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+              <form onSubmit={handleAddDate} className="flex flex-wrap items-center gap-2">
+                <label className="text-xs font-bold uppercase tracking-wider text-rose-900/70 mr-1">
+                  Adicionar data:
+                </label>
+                <input
+                  type="date"
+                  value={newDateInput}
+                  onChange={(e) => setNewDateInput(e.target.value)}
+                  className="px-3.5 py-2 rounded-2xl bg-[#FFF9FB] border border-pink-200 focus:outline-none focus:border-[#FF69B4] text-sm font-semibold text-[#271824]"
+                />
+                <button
+                  type="submit"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-2xl bg-pink-100 hover:bg-pink-200 text-pink-900 font-bold text-sm transition"
+                >
+                  <Icon name="Plus" className="w-4 h-4" />
+                  <span>Adicionar</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleAddNextDays(3)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-2xl bg-purple-100 hover:bg-purple-200 text-purple-900 font-bold text-sm transition"
+                >
+                  <Icon name="CalendarPlus" className="w-4 h-4" />
+                  <span>+3 próximos dias</span>
+                </button>
+              </form>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {state.dates.map((dStr) => (
+                  <span
+                    key={dStr}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-gradient-to-r from-pink-50 to-purple-50 border border-pink-200 text-xs font-bold text-[#271824]"
+                  >
+                    <span>📅 {formatShortDatePT(dStr)}</span>
+                    {state.dates.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveDate(dStr)}
+                        className="text-rose-400 hover:text-rose-700 transition"
+                        title="Remover data"
+                      >
+                        <Icon name="X" className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </span>
+                ))}
+              </div>
+            </div>
+          </section>
+
+          {/* 2. PERFIL DA AMIGA ATUAL & SELETOR DE GRUPO */}
+          <section className="bg-white/95 rounded-3xl p-5 sm:p-6 border border-purple-100 shadow-girly space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+              <div>
+                <h2 className="font-display text-xl font-bold text-[#271824] flex items-center gap-2">
+                  <span className="w-8 h-8 rounded-2xl bg-purple-100 text-purple-600 inline-flex items-center justify-center text-base">
+                    💅
+                  </span>
+                  Perfil da Amiga Atual
+                </h2>
+                <p className="text-xs text-rose-900/70 mt-0.5">
+                  Escolha quem está marcando os horários agora ou adicione uma nova amiga ao grupo.
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setShowAddFriend((v) => !v)}
+                className="inline-flex items-center gap-1.5 self-start sm:self-auto px-4 py-2 rounded-2xl bg-[#FFF9FB] hover:bg-pink-50 border border-pink-200 text-sm font-bold text-pink-700 transition"
+              >
+                <Icon name="UserPlus" className="w-4 h-4" />
+                <span>{showAddFriend ? 'Fechar nova amiga' : 'Adicionar amiga'}</span>
+              </button>
+            </div>
+
+            {/* Alternar entre amigas cadastradas */}
+            <div className="flex flex-wrap items-center gap-2">
+              {state.friends.map((friend) => {
+                const isSelected = activeFriend?.id === friend.id;
+                return (
+                  <div
+                    key={friend.id}
+                    className={`inline-flex items-center gap-1.5 rounded-2xl border transition ${
+                      isSelected
+                        ? 'bg-[#271824] text-white border-[#271824] shadow-girly-sm scale-[1.02]'
+                        : 'bg-[#FFF9FB] text-[#271824] border-pink-200 hover:border-pink-400'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setState((prev) => ({ ...prev, activeFriendId: friend.id }))}
+                      className="flex items-center gap-2 px-3.5 py-2 text-sm font-bold"
+                    >
+                      <span
+                        className="w-6 h-6 rounded-full inline-flex items-center justify-center text-sm"
+                        style={{ backgroundColor: `${friend.color}33`, border: `1.5px solid ${friend.color}` }}
+                      >
+                        {friend.avatar}
+                      </span>
+                      <span>{friend.name}</span>
+                      <span
+                        className={`text-[11px] px-1.5 py-0.5 rounded-full ${
+                          isSelected ? 'bg-white/15 text-pink-200' : 'bg-pink-100 text-pink-800'
+                        }`}
+                      >
+                        {friend.slots.length}h
+                      </span>
+                    </button>
+
+                    {state.friends.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveFriend(friend.id)}
+                        className={`pr-2.5 py-2 transition ${
+                          isSelected ? 'text-pink-200 hover:text-white' : 'text-rose-300 hover:text-rose-600'
+                        }`}
+                        title={`Remover ${friend.name}`}
+                      >
+                        <Icon name="X" className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Editar amiga ativa */}
+            {activeFriend && (
+              <div className="grid grid-cols-1 md:grid-cols-12 gap-4 pt-3 border-t border-pink-100 items-end">
+                <div className="md:col-span-4">
+                  <label className="block text-xs font-bold uppercase tracking-wider text-rose-900/70 mb-1.5">
+                    Nome da amiga selecionada
+                  </label>
+                  <input
+                    type="text"
+                    value={activeFriend.name}
+                    onChange={(e) => updateActiveFriendField('name', e.target.value)}
+                    className="w-full px-3.5 py-2 rounded-2xl bg-[#FFF9FB] border border-pink-200 focus:outline-none focus:border-[#FF69B4] font-bold text-sm text-[#271824]"
+                  />
+                </div>
+
+                <div className="md:col-span-4">
+                  <label className="block text-xs font-bold uppercase tracking-wider text-rose-900/70 mb-1.5">
+                    Avatar / Emoji
+                  </label>
+                  <div className="flex flex-wrap gap-1.5">
+                    {AVATARS.map((emo) => (
+                      <button
+                        key={emo}
+                        type="button"
+                        onClick={() => updateActiveFriendField('avatar', emo)}
+                        className={`w-9 h-9 rounded-xl text-base flex items-center justify-center border transition ${
+                          activeFriend.avatar === emo
+                            ? 'bg-pink-100 border-[#FF69B4] scale-110 shadow-sm'
+                            : 'bg-[#FFF9FB] border-pink-100 hover:border-pink-300'
+                        }`}
+                      >
+                        {emo}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="md:col-span-4">
+                  <label className="block text-xs font-bold uppercase tracking-wider text-rose-900/70 mb-1.5">
+                    Cor de destaque
+                  </label>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {ACCENT_COLORS.map((c) => (
+                      <button
+                        key={c.hex}
+                        type="button"
+                        onClick={() => updateActiveFriendField('color', c.hex)}
+                        title={c.name}
+                        className={`w-8 h-8 rounded-full transition ${
+                          activeFriend.color === c.hex
+                            ? 'ring-2 ring-offset-2 ring-[#271824] scale-110'
+                            : 'opacity-80 hover:opacity-100'
+                        }`}
+                        style={{ backgroundColor: c.hex }}
+                      />
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Formulário para adicionar nova amiga */}
+            {showAddFriend && (
+              <form
+                onSubmit={handleCreateFriend}
+                className="animate-pop p-4 rounded-2xl bg-gradient-to-r from-pink-50/90 via-purple-50/90 to-amber-50/70 border border-pink-200 grid grid-cols-1 sm:grid-cols-12 gap-3 items-end"
+              >
+                <div className="sm:col-span-5">
+                  <label className="block text-xs font-bold text-rose-900/80 mb-1">Nome da nova amiga</label>
+                  <input
+                    type="text"
+                    value={newFriendName}
+                    onChange={(e) => setNewFriendName(e.target.value)}
+                    placeholder="Ex: Bia, Carol, Luna..."
+                    className="w-full px-3.5 py-2 rounded-xl bg-white border border-pink-200 text-sm font-semibold focus:outline-none focus:border-[#FF69B4]"
+                  />
+                </div>
+                <div className="sm:col-span-3">
+                  <label className="block text-xs font-bold text-rose-900/80 mb-1">Emoji</label>
+                  <select
+                    value={newFriendAvatar}
+                    onChange={(e) => setNewFriendAvatar(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl bg-white border border-pink-200 text-sm font-bold focus:outline-none"
+                  >
+                    {AVATARS.map((emo) => (
+                      <option key={emo} value={emo}>
+                        {emo}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-bold text-rose-900/80 mb-1">Cor</label>
+                  <input
+                    type="color"
+                    value={newFriendColor}
+                    onChange={(e) => setNewFriendColor(e.target.value)}
+                    className="w-full h-9 rounded-xl bg-white border border-pink-200 cursor-pointer px-1"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <button
+                    type="submit"
+                    className="w-full py-2 px-3 rounded-xl bg-[#FF69B4] hover:bg-pink-500 text-white font-bold text-sm shadow-sm transition"
+                  >
+                    Adicionar
+                  </button>
+                </div>
+              </form>
+            )}
+          </section>
+
+          {/* 3. GRADE INTERATIVA + PAINEL LATERAL (RAIO-X & O VEREDITO) */}
+          <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+            {/* Grade de Horários (8 colunas no desktop) */}
+            <section className="xl:col-span-8 bg-white/95 rounded-3xl p-5 sm:p-6 border border-pink-100 shadow-girly space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                <div>
+                  <h2 className="font-display text-xl font-bold text-[#271824] flex items-center gap-2">
+                    <span className="w-8 h-8 rounded-2xl bg-amber-100 text-amber-700 inline-flex items-center justify-center text-base">
+                      🪩
+                    </span>
+                    Grade de Horários
+                  </h2>
+                  <p className="text-xs text-rose-900/70 mt-0.5">
+                    Marcando como{' '}
+                    <strong className="text-[#271824]">
+                      {activeFriend ? `${activeFriend.avatar} ${activeFriend.name}` : 'amiga'}
+                    </strong>{' '}
+                    • Arraste para selecionar vários blocos de uma vez
+                  </p>
+                </div>
+
+                {/* Legenda do Heatmap */}
+                <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold">
+                  <span className="px-2.5 py-1 rounded-full bg-white border border-pink-200 text-rose-400">
+                    Ninguém
+                  </span>
+                  <span className="px-2.5 py-1 rounded-full bg-[#FDBA74]/40 border border-amber-300 text-amber-950">
+                    Poucas
+                  </span>
+                  <span className="px-2.5 py-1 rounded-full bg-[#FF69B4]/45 border border-pink-400 text-pink-950">
+                    Maioria
+                  </span>
+                  <span className="px-2.5 py-1 rounded-full bg-[#86EFAC]/80 border border-emerald-500 text-emerald-950">
+                    👑 100% Match
+                  </span>
+                </div>
+              </div>
+
+              <div className="overflow-x-auto pb-2 no-select">
+                <div
+                  className="min-w-[540px] grid gap-1.5"
+                  style={{
+                    gridTemplateColumns: `72px repeat(${state.dates.length}, minmax(110px, 1fr))`,
+                  }}
+                >
+                  {/* Cabeçalho superior esquerdo */}
+                  <div className="flex items-end justify-center pb-2 text-xs font-extrabold uppercase tracking-wider text-rose-400">
+                    Hora
+                  </div>
+
+                  {/* Cabeçalho das datas */}
+                  {state.dates.map((dateStr) => (
+                    <div
+                      key={dateStr}
+                      className="bg-gradient-to-b from-pink-50 to-purple-50/70 border border-pink-200/80 rounded-2xl py-2.5 px-2 text-center"
+                    >
+                      <div className="text-xs font-extrabold text-[#271824]">
+                        {formatShortDatePT(dateStr)}
+                      </div>
+                      <div className="text-[10px] font-medium text-rose-800/60">
+                        {dateStr}
+                      </div>
+                    </div>
+                  ))}
+
+                  {/* Linhas de 09h às 23h */}
+                  {HOURS.map((hour) => (
+                    <React.Fragment key={hour}>
+                      <div className="flex items-center justify-center text-xs font-bold text-rose-900/75 pr-1">
+                        {formatHourLabel(hour)}
+                      </div>
+
+                      {state.dates.map((dateStr) => {
+                        const key = slotKey(dateStr, hour);
+                        const info = slotAnalytics[key] || { count: 0, total: 0, isFullMatch: false, available: [] };
+                        const isMine = activeFriend ? activeFriend.slots.includes(key) : false;
+                        const isInspected = inspectedSlot === key;
+                        const heat = getHeatmapStyle(info.count, info.total);
+
+                        return (
+                          <button
+                            key={key}
+                            type="button"
+                            onPointerDown={(e) => handleCellPointerDown(e, dateStr, hour)}
+                            onPointerEnter={() => handleCellPointerEnter(dateStr, hour)}
+                            onMouseEnter={() => {
+                              if (!dragRef.current.active) setInspectedSlot(key);
+                            }}
+                            className={`relative h-11 rounded-2xl border transition-all duration-150 flex items-center justify-between px-2.5 text-xs ${
+                              heat.bg
+                            } ${heat.border} ${heat.text} ${
+                              isInspected ? 'ring-2 ring-[#271824] ring-offset-1 z-10' : ''
+                            }`}
+                          >
+                            <span className="inline-flex items-center gap-1">
+                              {info.isFullMatch ? (
+                                <span title="100% das amigas podem!">👑</span>
+                              ) : info.count > 0 ? (
+                                <span>✨</span>
+                              ) : (
+                                <span className="opacity-40">·</span>
+                              )}
+                              <span>
+                                {info.count}/{info.total}
+                              </span>
+                            </span>
+
+                            {/* Bolinhas das amigas confirmadas */}
+                            <span className="flex -space-x-1.5 overflow-hidden">
+                              {info.available.slice(0, 4).map((fr) => (
+                                <span
+                                  key={fr.id}
+                                  className="w-5 h-5 rounded-full text-[11px] flex items-center justify-center bg-white shadow-sm border"
+                                  style={{ borderColor: fr.color }}
+                                  title={`${fr.name} pode`}
+                                >
+                                  {fr.avatar}
+                                </span>
+                              ))}
+                              {info.available.length > 4 && (
+                                <span className="w-5 h-5 rounded-full text-[10px] font-bold flex items-center justify-center bg-[#271824] text-white">
+                                  +{info.available.length - 4}
+                                </span>
+                              )}
+                            </span>
+
+                            {/* Indicador sutil se a amiga atual marcou */}
+                            {isMine && (
+                              <span
+                                className="absolute -top-1 -right-1 w-3 h-3 rounded-full border-2 border-white shadow"
+                                style={{ backgroundColor: activeFriend.color }}
+                                title={`Marcado por ${activeFriend.name}`}
+                              />
+                            )}
+                          </button>
+                        );
+                      })}
+                    </React.Fragment>
+                  ))}
+                </div>
+              </div>
+            </section>
+
+            {/* Coluna Direita: O Veredito + Raio-X do Horário (4 colunas no desktop) */}
+            <div className="xl:col-span-4 space-y-6">
+              {/* PAINEL "O VEREDITO" + CALENDÁRIOS */}
+              <section className="bg-white/95 rounded-3xl p-5 sm:p-6 border border-pink-100 shadow-girly space-y-4">
+                <div className="flex items-center justify-between">
+                  <h2 className="font-display text-xl font-bold text-[#271824] flex items-center gap-2">
+                    <span className="w-8 h-8 rounded-2xl bg-[#86EFAC]/50 text-emerald-800 inline-flex items-center justify-center text-base">
+                      👑
+                    </span>
+                    O Veredito
+                  </h2>
+                  <span className="text-xs font-bold text-pink-600 bg-pink-50 px-2.5 py-1 rounded-full border border-pink-200">
+                    Top 3
+                  </span>
+                </div>
+
+                {topSlots.length === 0 ? (
+                  <div className="p-5 rounded-2xl bg-[#FFF9FB] border border-dashed border-pink-200 text-center space-y-1">
+                    <p className="text-sm font-bold text-rose-900/80">Nenhum horário marcado ainda</p>
+                    <p className="text-xs text-rose-900/60">
+                      Clique ou arraste na grade para ver o ranking automático aqui ✨
+                    </p>
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {topSlots.map((slot, idx) => {
+                      const medals = ['🥇', '🥈', '🥉'];
+                      const gCalUrl = buildGoogleCalendarUrl({
+                        eventName: state.eventName,
+                        location: state.location,
+                        dateStr: slot.dateStr,
+                        startHour: slot.hour,
+                        durationHours: state.durationHours,
+                        confirmedFriends: slot.available,
+                      });
+
+                      return (
+                        <div
+                          key={slot.key}
+                          onClick={() => setInspectedSlot(slot.key)}
+                          className={`cursor-pointer rounded-2xl p-3.5 border transition ${
+                            slot.isFullMatch
+                              ? 'bg-gradient-to-r from-[#86EFAC]/35 to-emerald-50 border-emerald-400'
+                              : 'bg-[#FFF9FB] hover:bg-pink-50/60 border-pink-200/90'
+                          }`}
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div>
+                              <div className="flex items-center gap-1.5">
+                                <span className="text-base">{medals[idx] || '✨'}</span>
+                                <span className="font-extrabold text-sm text-[#271824]">
+                                  {formatShortDatePT(slot.dateStr)} • {formatHourLabel(slot.hour)}
+                                </span>
+                                {slot.isFullMatch && (
+                                  <span className="text-[10px] font-extrabold uppercase bg-emerald-500 text-white px-2 py-0.5 rounded-full">
+                                    100% Match
+                                  </span>
+                                )}
+                              </div>
+                              <p className="text-xs font-semibold text-rose-900/75 mt-1">
+                                {slot.count} de {slot.total} amigas podem ({slot.pct}%)
+                              </p>
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap gap-1 mt-2">
+                            {slot.available.map((fr) => (
+                              <span
+                                key={fr.id}
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-white border border-pink-100 text-[#271824]"
+                              >
+                                <span>{fr.avatar}</span>
+                                <span>{fr.name}</span>
+                              </span>
+                            ))}
+                          </div>
+
+                          {/* Botões de Calendário */}
+                          <div
+                            className="mt-3 pt-2.5 border-t border-pink-200/60 flex flex-wrap items-center gap-2"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            <a
+                              href={gCalUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="flex-1 min-w-[130px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl bg-white hover:bg-pink-50 border border-pink-200 text-xs font-bold text-[#271824] shadow-2xs transition"
+                            >
+                              <Icon name="Calendar" className="w-3.5 h-3.5 text-[#FF69B4]" />
+                              <span>Google Calendar</span>
+                            </a>
+
+                            <button
+                              type="button"
+                              onClick={() => {
+                                downloadICSFile({
+                                  eventName: state.eventName,
+                                  location: state.location,
+                                  dateStr: slot.dateStr,
+                                  startHour: slot.hour,
+                                  durationHours: state.durationHours,
+                                  confirmedFriends: slot.available,
+                                });
+                                showToast('Arquivo .ics baixado! 📅');
+                              }}
+                              className="flex-1 min-w-[110px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl bg-purple-100 hover:bg-purple-200 border border-purple-200 text-xs font-bold text-purple-950 transition"
+                            >
+                              <Icon name="Download" className="w-3.5 h-3.5 text-purple-700" />
+                              <span>Baixar .ics</span>
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
+
+              {/* RAIO-X DO HORÁRIO SELECIONADO */}
+              <section className="bg-white/95 rounded-3xl p-5 sm:p-6 border border-purple-100 shadow-girly space-y-4">
+                <h2 className="font-display text-lg font-bold text-[#271824] flex items-center gap-2">
+                  <span className="w-7 h-7 rounded-xl bg-pink-100 text-[#FF69B4] inline-flex items-center justify-center text-sm">
+                    🔍
+                  </span>
+                  Raio-X do Horário
+                </h2>
+
+                {activeInspectedInfo ? (
+                  <div className="space-y-3">
+                    <div className="p-3.5 rounded-2xl bg-[#FFF9FB] border border-pink-100">
+                      <div className="text-xs font-bold uppercase tracking-wider text-pink-600">
+                        {formatFullDatePT(activeInspectedInfo.dateStr)}
+                      </div>
+                      <div className="font-display text-xl font-bold text-[#271824] mt-0.5">
+                        {formatHourLabel(activeInspectedInfo.hour)} —{' '}
+                        {formatHourLabel(
+                          Math.min(24, activeInspectedInfo.hour + (Number(state.durationHours) || 2))
+                        )}{' '}
+                        <span className="text-xs font-sans font-semibold text-rose-800/70">
+                          ({activeInspectedInfo.pct}% confirmadas)
+                        </span>
+                      </div>
+                    </div>
+
+                    <div>
+                      <div className="text-xs font-bold text-emerald-700 mb-1.5">
+                        ✅ Quem pode ({activeInspectedInfo.available.length}):
+                      </div>
+                      {activeInspectedInfo.available.length === 0 ? (
+                        <p className="text-xs text-rose-900/50 italic">Ninguém marcou esse horário ainda.</p>
+                      ) : (
+                        <div className="flex flex-wrap gap-1.5">
+                          {activeInspectedInfo.available.map((fr) => (
+                            <span
+                              key={fr.id}
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-[#86EFAC]/35 border border-emerald-300 text-emerald-950"
+                            >
+                              <span>{fr.avatar}</span>
+                              <span>{fr.name}</span>
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    <div>
+                      <div className="text-xs font-bold text-rose-700 mb-1.5">
+                        💭 Quem não marcou ({activeInspectedInfo.unavailable.length}):
+                      </div>
+                      {activeInspectedInfo.unavailable.length === 0 ? (
+                        <p className="text-xs font-bold text-emerald-700">
+                          👑 Todo mundo pode nesse horário!
+                        </p>
+                      ) : (
+                        <div className="flex flex-wrap gap-1.5">
+                          {activeInspectedInfo.unavailable.map((fr) => (
+                            <span
+                              key={fr.id}
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-rose-50 border border-rose-200 text-rose-800"
+                            >
+                              <span>{fr.avatar}</span>
+                              <span>{fr.name}</span>
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Atalho para adicionar este horário exato aos calendários */}
+                    <div className="pt-2 border-t border-pink-100 flex items-center gap-2">
+                      <a
+                        href={buildGoogleCalendarUrl({
+                          eventName: state.eventName,
+                          location: state.location,
+                          dateStr: activeInspectedInfo.dateStr,
+                          startHour: activeInspectedInfo.hour,
+                          durationHours: state.durationHours,
+                          confirmedFriends: activeInspectedInfo.available,
+                        })}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-[#271824] hover:bg-pink-950 text-white text-xs font-bold transition"
+                      >
+                        <Icon name="CalendarPlus" className="w-3.5 h-3.5 text-[#FF69B4]" />
+                        <span>Add ao Google Agenda</span>
+                      </a>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          downloadICSFile({
+                            eventName: state.eventName,
+                            location: state.location,
+                            dateStr: activeInspectedInfo.dateStr,
+                            startHour: activeInspectedInfo.hour,
+                            durationHours: state.durationHours,
+                            confirmedFriends: activeInspectedInfo.available,
+                          });
+                          showToast('Arquivo .ics gerado! 📅');
+                        }}
+                        className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-pink-100 hover:bg-pink-200 text-pink-950 text-xs font-bold transition"
+                      >
+                        <Icon name="Download" className="w-3.5 h-3.5" />
+                        <span>.ics</span>
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <p className="text-xs text-rose-900/60">Passe o mouse ou clique em um bloco da grade.</p>
+                )}
+              </section>
+            </div>
+          </div>
+
+          {/* MODAL COMPARTILHAR / COLAR CÓDIGO DE AMIGA */}
+          {shareModalOpen && (
+            <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
+              <div className="animate-pop bg-white rounded-3xl max-w-lg w-full p-6 border border-pink-200 shadow-2xl space-y-5">
+                <div className="flex items-center justify-between">
+                  <h3 className="font-display text-xl font-bold text-[#271824] flex items-center gap-2">
+                    <span>💌</span> Compartilhar ou Colar Código
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => setShareModalOpen(false)}
+                    className="w-8 h-8 rounded-full bg-pink-50 hover:bg-pink-100 flex items-center justify-center text-rose-800"
+                  >
+                    <Icon name="X" className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <div className="space-y-2">
+                  <label className="block text-xs font-bold uppercase tracking-wider text-rose-900/70">
+                    Seu Link / Código Atual do Rolê
+                  </label>
+                  <textarea
+                    readOnly
+                    rows={3}
+                    value={shareUrl}
+                    onClick={(e) => e.target.select()}
+                    className="w-full p-3 rounded-2xl bg-[#FFF9FB] border border-pink-200 text-xs font-mono text-[#271824]"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleCopyLinkAndCode}
+                    className="w-full py-2.5 rounded-2xl bg-[#FF69B4] hover:bg-pink-500 text-white font-bold text-sm shadow-sm transition"
+                  >
+                    Copiar Link + Código pro WhatsApp ✨
+                  </button>
+                </div>
+
+                <form onSubmit={handleApplyPastedCode} className="pt-4 border-t border-pink-100 space-y-2.5">
+                  <label className="block text-xs font-bold uppercase tracking-wider text-purple-900/80">
+                    Colar Código ou Link que uma amiga mandou
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={pasteCodeInput}
+                    onChange={(e) => setPasteCodeInput(e.target.value)}
+                    placeholder="Cole aqui o código ou link #role=... enviado no grupo"
+                    className="w-full p-3 rounded-2xl bg-purple-50/40 border border-purple-200 focus:outline-none focus:border-[#C084FC] text-xs font-mono text-[#271824]"
+                  />
+                  {pasteError && <p className="text-xs font-bold text-rose-600">{pasteError}</p>}
+                  <button
+                    type="submit"
+                    className="w-full py-2.5 rounded-2xl bg-[#271824] hover:bg-purple-950 text-white font-bold text-sm transition"
+                  >
+                    Carregar Horários Colados 💕
+                  </button>
+                </form>
+              </div>
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    const root = ReactDOM.createRoot(document.getElementById('root'));
+    root.render(<App />);
+  </script>
+</body>
+</html>
